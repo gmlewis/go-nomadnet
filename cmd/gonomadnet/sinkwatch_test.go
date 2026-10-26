@@ -19,7 +19,9 @@ package main
 
 import (
 	"errors"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -31,6 +33,11 @@ func TestSinkWatch(t *testing.T) {
 	t.Parallel()
 
 	errBroken := errors.New("locked by another process")
+	// The two kernel-resource failures this client must tell apart, in the
+	// shape the logger reports them: the open's own *PathError.
+	errSystemFiles := &os.PathError{Op: "open", Path: "/tmp/logfile", Err: syscall.ENFILE}
+	errProcessFiles := &os.PathError{Op: "open", Path: "/tmp/logfile", Err: syscall.EMFILE}
+	errOutOfMemory := &os.PathError{Op: "open", Path: "/tmp/logfile", Err: syscall.ENOMEM}
 	at := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
 	advance := func(w *sinkWatch, d time.Duration) { at = at.Add(d) }
 
@@ -76,6 +83,54 @@ func TestSinkWatch(t *testing.T) {
 				func(w *sinkWatch) bool { return w.observe(rns.LogSinkRotating, errBroken) },
 				func(w *sinkWatch) bool { advance(w, time.Minute); return w.observe(rns.LogSinkRotating, errBroken) },
 			},
+		},
+		{
+			// The machine, not the log file, is out of open files: every open in
+			// the system fails the same way until the holders let go, and the
+			// writer retries on the next line. This must never stop a healthy
+			// client, however long it lasts.
+			name: "a system-wide file-table shortage never stops the client",
+			steps: []func(*sinkWatch) bool{
+				func(w *sinkWatch) bool { return w.observe(rns.LogSinkOpening, errSystemFiles) },
+				func(w *sinkWatch) bool {
+					advance(w, 12*time.Second)
+					return w.observe(rns.LogSinkOpening, errSystemFiles)
+				},
+				func(w *sinkWatch) bool { advance(w, 2*time.Hour); return w.observe(rns.LogSinkOpening, errSystemFiles) },
+			},
+		},
+		{
+			name: "an out-of-memory failure never stops the client",
+			steps: []func(*sinkWatch) bool{
+				func(w *sinkWatch) bool { return w.observe(rns.LogSinkOpening, errOutOfMemory) },
+				func(w *sinkWatch) bool { advance(w, time.Minute); return w.observe(rns.LogSinkOpening, errOutOfMemory) },
+			},
+		},
+		{
+			// A shortage says nothing about the log file, so it neither starts
+			// nor resets the grace period of a failure that does.
+			name: "a shortage does not reset a real failure's grace period",
+			steps: []func(*sinkWatch) bool{
+				func(w *sinkWatch) bool { return w.observe(rns.LogSinkWriting, errBroken) },
+				func(w *sinkWatch) bool { advance(w, time.Second); return w.observe(rns.LogSinkOpening, errSystemFiles) },
+				func(w *sinkWatch) bool { advance(w, time.Second); return w.observe(rns.LogSinkWriting, errBroken) },
+			},
+			want:   true,
+			reason: true,
+		},
+		{
+			// EMFILE is this process's own descriptor table: the client has
+			// leaked them, which is a defect to report, not to ride out.
+			name: "a process-wide descriptor shortage still stops the client",
+			steps: []func(*sinkWatch) bool{
+				func(w *sinkWatch) bool { return w.observe(rns.LogSinkOpening, errProcessFiles) },
+				func(w *sinkWatch) bool {
+					advance(w, 2*time.Second)
+					return w.observe(rns.LogSinkOpening, errProcessFiles)
+				},
+			},
+			want:   true,
+			reason: true,
 		},
 	}
 

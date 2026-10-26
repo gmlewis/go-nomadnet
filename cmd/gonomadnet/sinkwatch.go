@@ -18,8 +18,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/gmlewis/go-reticulum/rns"
@@ -41,7 +43,9 @@ var logSinkFailureGrace = 2 * time.Second
 // on the restored screen.
 //
 // A rotation failure is not fatal: the line was written, and the log file
-// simply keeps growing.
+// simply keeps growing. Neither is a kernel-resource shortage such as a full
+// machine-wide file table (see isSinkResourceError): it is not a property of
+// this log file, and it clears by itself while the logger keeps retrying.
 type sinkWatch struct {
 	now   func() time.Time
 	grace time.Duration
@@ -59,8 +63,9 @@ func newSinkWatch(path string) *sinkWatch {
 }
 
 // observe records one sink report and reports whether the client must stop.
-// A nil error clears the streak; a rotation failure is ignored; a repeated
-// failure returns true once it has outlived the grace period.
+// A nil error clears the streak; a rotation failure and a kernel-resource
+// shortage are ignored; a repeated failure of any other kind returns true once
+// it has outlived the grace period.
 func (w *sinkWatch) observe(op string, err error) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -69,6 +74,11 @@ func (w *sinkWatch) observe(op string, err error) bool {
 		return false
 	}
 	if op == rns.LogSinkRotating {
+		return false
+	}
+	// A shortage says nothing about the log file, so it is left out of the
+	// streak entirely: it neither starts a grace period nor resets one.
+	if isSinkResourceError(err) {
 		return false
 	}
 	if w.since.IsZero() {
@@ -81,6 +91,26 @@ func (w *sinkWatch) observe(op string, err error) bool {
 	}
 	w.stopped = true
 	return true
+}
+
+// isSinkResourceError reports whether a sink failure is the machine, not the
+// log file, running out of a kernel resource.
+//
+// A machine whose file table is full fails every open with ENFILE, whatever the
+// path and whatever the permissions, for as long as whatever holds the
+// descriptors keeps holding them; macOS reports the cause as a full vnode table
+// ("vnode: table is full", kern.maxvnodes reached, "too many open files in
+// system" on the failing open). The log file and its directory are untouched by
+// that, the shortage clears on its own, and the logger retries the file on the
+// very next line — so stopping the client would be reporting a fault that is
+// neither its own nor the file's. ENOMEM is the same class: the kernel cannot
+// allocate the descriptor's memory right now.
+//
+// EMFILE is deliberately absent. It means this process's own descriptor table
+// is full, which this client can only reach by leaking descriptors; that is a
+// defect worth stopping for, and its report is the only evidence of it.
+func isSinkResourceError(err error) bool {
+	return errors.Is(err, syscall.ENFILE) || errors.Is(err, syscall.ENOMEM)
 }
 
 // stopReason returns the reason the client was stopped, or nil when the sink
