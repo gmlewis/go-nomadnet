@@ -43,4 +43,11 @@ type HubView interface {
 	// self.hub.max_msg_body_bytes at send time, Channels.py:879), so the value
 	// must be read through the hub rather than snapshotted.
 	MaxMsgBodyLimit() int
+
+	// EffectiveNick returns the nick this hub session presents to other
+	// members: the per-hub override when one is set, else the manager's
+	// nickname (Python RRCHub.get_effective_nick). The chat renderer uses it
+	// per message to recognize self-mentions, exactly as Python
+	// _message_widget reads hub.get_effective_nick() (Channels.py:1284-1292).
+	EffectiveNick() string
 }

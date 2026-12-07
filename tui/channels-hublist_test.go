@@ -70,6 +70,10 @@ func (f fakeHub) AvailableRoomList() []string { return nil }
 // its 350-byte default exactly as the real hub view does.
 func (f fakeHub) MaxMsgBodyLimit() int { return f.maxMsgBodyBytes }
 
+// EffectiveNick is unused by the list-composition tests; an empty nick makes
+// the room renderer fall back to its configured nickname.
+func (f fakeHub) EffectiveNick() string { return "" }
+
 // TestComposeHubListGolden pins Python Channels._compose_list_widgets
 // (Channels.py:1599-1662): for each hub a status-glyph + name entry, followed
 // by the sorted union of its joined rooms and message-bearing rooms (empty

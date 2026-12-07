@@ -491,7 +491,9 @@ func TestRRCMentionColors(t *testing.T) {
 					t.Errorf("body = %q, want the plain text %q (Channels.py:1357-1365)", body, tt.text)
 				}
 			} else if mention != "" {
-				if want := colorTag(tt.wantBody, "r") + mention + spanReset; !strings.Contains(body, want) {
+				// Python wraps the mention in Micron `! ... `!, a BOLD toggle,
+				// around the mention color (Channels.py:1342-1365).
+				if want := colorTag(tt.wantBody, "b") + mention + mentionReset; !strings.Contains(body, want) {
 					t.Errorf("body = %q, want the run %q", body, want)
 				}
 			}

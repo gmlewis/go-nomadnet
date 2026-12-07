@@ -109,5 +109,11 @@ func (v rrcHubView) AvailableRoomTopics() map[string]string {
 // would pin the composer's over-limit gate to the wrong value.
 func (v rrcHubView) MaxMsgBodyLimit() int { return v.hub.MaxMsgBodyLimit() }
 
+// EffectiveNick returns the nick this hub session presents to other members:
+// the per-hub override when one is set, else the manager nickname (Python
+// RRCHub.get_effective_nick). Read live for the same reason as the other
+// accessors — a nick change must reach the next message render.
+func (v rrcHubView) EffectiveNick() string { return v.hub.GetEffectiveNick() }
+
 // compile-time guard: rrcHubView satisfies HubView.
 var _ HubView = rrcHubView{}

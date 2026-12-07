@@ -958,7 +958,7 @@ func (rw *RoomWidget) doTabComplete() bool {
 // config-derived options with the local user's nick merged in.
 func (rw *RoomWidget) renderOpts() RRCRenderOpts {
 	opts := rw.app.RRCRender
-	opts.OwnNick = rw.ownNick
+	opts.OwnNick = rw.ownNickForRender()
 	if opts.Glyphs == nil {
 		opts.Glyphs = rw.app.Glyphs
 	}
@@ -981,6 +981,29 @@ func (rw *RoomWidget) renderOpts() RRCRenderOpts {
 	}
 	opts.nickSources = sources
 	return opts
+}
+
+// ownNickForRender resolves the nick whose @mentions count as self-mentions,
+// mirroring Python _message_widget:
+//
+//	own_nick = hub.get_effective_nick() if hub is not None else app.rrc.get_nickname()
+//	(Channels.py:1284-1292)
+//
+// The bound hub's live effective nick wins, then an explicit local override
+// (SetOwnNick), then the configured RRC nickname the app installs in
+// RRCRender.OwnNick. The last fallback matters: it is the only source in a
+// live client, since nothing in production calls SetOwnNick, and an empty nick
+// silently disables every mention span and every self-mention check.
+func (rw *RoomWidget) ownNickForRender() string {
+	if rw.hubView != nil {
+		if nick := rw.hubView.EffectiveNick(); nick != "" {
+			return nick
+		}
+	}
+	if rw.ownNick != "" {
+		return rw.ownNick
+	}
+	return rw.app.RRCRender.OwnNick
 }
 
 // handleChatLink resolves the region id the message view reported for a click to

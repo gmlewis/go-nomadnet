@@ -56,6 +56,10 @@ func (f *fakeHubView) AvailableRoomList() []string { return nil }
 // hub carries; zero means "never advertised".
 func (f *fakeHubView) MaxMsgBodyLimit() int { return f.maxMsgBodyBytes }
 
+// EffectiveNick is unused by the selection tests; an empty nick makes the room
+// renderer fall back to its configured nickname.
+func (f *fakeHubView) EffectiveNick() string { return "" }
+
 func newSelectionCD(t *testing.T) *ChannelsDisplay {
 	t.Helper()
 	app := newTestApp()

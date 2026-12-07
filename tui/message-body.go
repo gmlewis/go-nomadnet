@@ -652,13 +652,18 @@ func formatRRCBody(msg ChannelMessage, opts RRCRenderOpts) string {
 		seg := escapeTviewTags(body[s.start:s.end])
 		switch s.kind {
 		case "mention":
-			sb.WriteString(colorTag(rrcOwnMentionColor(opts), "r") + seg + spanReset)
+			// Python wraps a self-mention in Micron `! ... `!, a BOLD
+			// toggle, around the mention color (Channels.py:1346-1355). The
+			// tview flag is therefore "b", not "r" (reverse video).
+			sb.WriteString(colorTag(rrcOwnMentionColor(opts), "b") + seg + mentionReset)
 		case "nick_mention":
 			// Python colors @othernick from that nick's identity hash when
 			// rrc_nick_colors is on and the nick's source is known; otherwise
-			// the run is emitted unchanged (Channels.py:1357-1365).
+			// the run is emitted unchanged (Channels.py:1357-1365). The run
+			// carries the same `! ... `! BOLD toggle as a self-mention
+			// (Channels.py:1360).
 			if src, ok := opts.nickSources[s.target]; ok && src != "" && opts.NickColors {
-				sb.WriteString(colorTag(NickColorByHashHexColor(src, opts.Palette), "r") + seg + spanReset)
+				sb.WriteString(colorTag(NickColorByHashHexColor(src, opts.Palette), "b") + seg + mentionReset)
 			} else {
 				sb.WriteString(seg)
 			}
@@ -710,11 +715,16 @@ func colorName(c tcell.Color) string {
 
 const colorReset = "[-]"
 
-// spanReset closes a styled body span: it resets the colors AND explicitly
+// spanReset closes a styled link span: it resets the colors AND explicitly
 // clears the underline/reverse toggles (uppercase U/R in the fork's tag
 // grammar), because a bare [-] would leave those attributes latched across
 // line wraps.
 const spanReset = "[-:-:UR]"
+
+// mentionReset closes a mention span. Mentions are BOLD (Python's `! toggle),
+// so the reset must also clear the bold toggle or it latches across the rest
+// of the line and any wrapped continuation.
+const mentionReset = "[-:-:URB]"
 
 // hexColorOr parses a 3- or 6-digit hex color spec (the rrc_mention_color
 // config value), nibble-doubling 3-digit specs like the micron render does;
