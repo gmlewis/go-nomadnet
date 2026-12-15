@@ -33,11 +33,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gmlewis/go-reticulum/pluginstore"
 	wago "github.com/wago-org/wago/src/wago"
 )
+
+// wago v0.1.0-beta.17 initializes its arm64 optimization-knob bindings lazily.
+// initOptimizationBindings publishes optBindingsInitialized before it writes
+// the knob globals, and a second concurrent compile reads those globals on a
+// path that never joins the sync.Once, so two first compiles race (caught by
+// -race). OptKnobs runs that initialization under bindingsOnce, whose
+// completion is synchronized before every Do caller returns, so no compile can
+// observe a half-written catalog. Drop this once upstream publishes a fix.
+var bindingsOnce sync.Once
 
 // pluginMaxMemoryBytes caps a page module's linear memory at admission.
 const pluginMaxMemoryBytes = 16 * 1024 * 1024
@@ -60,6 +70,7 @@ type wasmPageRuntime struct {
 // loadPlugin compiles and instantiates the wasm module bytes with the given
 // host import surface.
 func loadPlugin(wasmBytes []byte, imports *wago.Imports) (*wasmPageRuntime, error) {
+	bindingsOnce.Do(func() { _ = wago.OptKnobs() })
 	w := &wasmPageRuntime{rt: wago.NewRuntime()}
 	mod, err := w.rt.Compile(wasmBytes)
 	if err != nil {
